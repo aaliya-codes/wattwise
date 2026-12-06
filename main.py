@@ -7,7 +7,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from alerts import due_status, limit_status
@@ -252,8 +252,30 @@ def limit_check(
 
 
 app.include_router(api)
-app.mount(
-    "/",
-    StaticFiles(directory=Path(__file__).parent / "static", html=True),
-    name="static",
-)
+
+# Frontend files. Normally they live in ./static; if the repo was uploaded flat
+# (all files in one folder) they are served from the project root instead.
+# Only this fixed list is ever served, so source code and databases stay private.
+BASE = Path(__file__).parent
+STATIC_DIR = BASE / "static" if (BASE / "static").is_dir() else BASE
+PUBLIC_FILES = {
+    "index.html": "text/html; charset=utf-8",
+    "sw.js": "application/javascript",
+    "manifest.webmanifest": "application/manifest+json",
+    "icon-192.png": "image/png",
+    "icon-512.png": "image/png",
+    "icon-maskable-512.png": "image/png",
+}
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(STATIC_DIR / "index.html", media_type=PUBLIC_FILES["index.html"])
+
+
+@app.get("/{name}", include_in_schema=False)
+def public_file(name: str):
+    if name not in PUBLIC_FILES:
+        raise HTTPException(404, "not_found")
+    headers = {"Cache-Control": "no-cache"} if name == "sw.js" else None
+    return FileResponse(STATIC_DIR / name, media_type=PUBLIC_FILES[name], headers=headers)
