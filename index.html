@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WattWise</title>
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{
+  --bg:#f4f6f8; --card:#ffffff; --text:#14202b; --muted:#5b6b79; --line:#dde3e8;
+  --brand:#0f766e; --brand-text:#ffffff; --bad:#b91c1c; --warn:#a16207; --ok:#15803d; --info:#1d4ed8;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e1419; --card:#18212a; --text:#e8eef3; --muted:#9fb0bd; --line:#2a3743;
+    --brand:#2dd4bf; --brand-text:#06231f; --bad:#f87171; --warn:#facc15; --ok:#4ade80; --info:#93c5fd;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI","Noto Sans Tamil","Latha",Roboto,sans-serif;
+  line-height:1.45;font-size:16px}
+main{max-width:480px;margin:0 auto;padding:16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+h1{font-size:1.35rem;margin:0}
+h2{font-size:1.05rem;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:.88rem;color:var(--muted);margin-bottom:10px}
+input,select,textarea{display:block;width:100%;margin-top:4px;padding:10px;font:inherit;color:var(--text);
+  background:var(--bg);border:1px solid var(--line);border-radius:8px}
+button{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);
+  color:var(--text);cursor:pointer;min-height:44px}
+button.primary{background:var(--brand);color:var(--brand-text);border-color:var(--brand);font-weight:600}
+button.danger{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+summary{font-weight:600;cursor:pointer;min-height:24px}
+details[open] summary{margin-bottom:10px}
+.muted{color:var(--muted);font-size:.88rem}
+.chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.78rem;font-weight:600;border:1px solid currentColor}
+.overdue{color:var(--bad)} .due_soon{color:var(--warn)} .upcoming{color:var(--info)} .paid{color:var(--ok)}
+.bill{border-top:1px solid var(--line);padding:8px 0}
+.msg{margin:8px 0 0;font-size:.92rem;white-space:pre-line}
+.explain{border:2px solid var(--brand);border-radius:10px;padding:10px;margin-top:10px}
+.explain p{margin:4px 0}
+#gate{position:fixed;inset:0;background:var(--bg);display:none;align-items:center;justify-content:center;padding:16px;z-index:5}
+#gate .card{width:100%;max-width:380px}
+</style>
+</head>
+<body>
+<div id="gate">
+  <form class="card" id="gateForm">
+    <h2 data-i18n="key_title"></h2>
+    <label><span data-i18n="key_hint"></span>
+      <input id="keyInput" type="password" autocomplete="current-password" required>
+    </label>
+    <button class="primary" type="submit" data-i18n="key_btn"></button>
+    <p class="msg" id="gateMsg"></p>
+  </form>
+</div>
+
+<main>
+  <header>
+    <h1>⚡ WattWise</h1>
+    <label style="margin:0">
+      <span class="muted" data-i18n="language"></span>
+      <select id="lang">
+        <option value="en">English</option>
+        <option value="ta">தமிழ்</option>
+        <option value="tg">Tanglish</option>
+      </select>
+    </label>
+  </header>
+
+  <div id="meters"></div>
+
+  <details>
+    <summary data-i18n="sms_title"></summary>
+    <form id="smsForm">
+      <label><span data-i18n="sms_label"></span>
+        <textarea id="smsText" rows="4" required></textarea>
+      </label>
+      <button class="primary" type="submit" data-i18n="sms_btn"></button>
+      <p class="msg" id="smsMsg"></p>
+    </form>
+  </details>
+
+  <details>
+    <summary data-i18n="meter_title"></summary>
+    <form id="meterForm">
+      <label><span data-i18n="meter_name"></span>
+        <input id="mName" maxlength="40" required>
+      </label>
+      <label><span data-i18n="sc_no"></span>
+        <input id="mSc" inputmode="numeric" pattern="[0-9]{5,20}" required>
+      </label>
+      <button class="primary" type="submit" data-i18n="meter_btn"></button>
+      <p class="msg" id="meterMsg"></p>
+    </form>
+  </details>
+
+  <details>
+    <summary data-i18n="bill_title"></summary>
+    <form id="billForm">
+      <label><span data-i18n="select_meter"></span>
+        <select id="bMeter" required></select>
+      </label>
+      <label><span data-i18n="amount"></span>
+        <input id="bAmount" type="number" min="1" step="any" inputmode="decimal" required>
+      </label>
+      <label><span data-i18n="units_opt"></span>
+        <input id="bUnits" type="number" min="1" step="1" inputmode="numeric">
+      </label>
+      <label><span data-i18n="due_date"></span>
+        <input id="bDue" type="date" required>
+      </label>
+      <button class="primary" type="submit" data-i18n="bill_btn"></button>
+      <p class="msg" id="billMsg"></p>
+    </form>
+  </details>
+
+  <details>
+    <summary data-i18n="limit_title"></summary>
+    <form id="limitForm">
+      <label><span data-i18n="start_reading"></span>
+        <input id="lStart" type="number" min="0" inputmode="numeric" required>
+      </label>
+      <label><span data-i18n="current_reading"></span>
+        <input id="lCur" type="number" min="0" inputmode="numeric" required>
+      </label>
+      <label><span data-i18n="days_passed"></span>
+        <input id="lDays" type="number" min="1" max="62" inputmode="numeric" required>
+      </label>
+      <label><span data-i18n="limit_units"></span>
+        <input id="lLim" type="number" min="1" inputmode="numeric" required>
+      </label>
+      <button class="primary" type="submit" data-i18n="check_btn"></button>
+      <p class="msg" id="limitMsg"></p>
+    </form>
+  </details>
+
+  <p class="muted" data-i18n="disclaimer"></p>
+</main>
+
+<script>
+const I18N = {
+  en: {
+    language:"Language", key_title:"Access code", key_hint:"Enter this app's access code", key_btn:"Enter", key_wrong:"Wrong code",
+    sms_title:"Paste TANGEDCO SMS", sms_label:"SMS text", sms_btn:"Add bill",
+    meter_title:"Add meter", meter_name:"Meter name (Home / Shop)", sc_no:"SC number", meter_btn:"Add meter",
+    bill_title:"Add bill manually", select_meter:"Meter", amount:"Amount (Rs.)", units_opt:"Units (optional)", due_date:"Due date", bill_btn:"Add bill",
+    limit_title:"Limit check", start_reading:"Reading on last bill", current_reading:"Meter reading now", days_passed:"Days since last bill", limit_units:"Your limit (units)", check_btn:"Check",
+    limit_result:"Used {used}, about {projected} units in 60 days: {status}",
+    no_meters:"No meters yet. Add one below.",
+    last_bill:"Last bill: {u} units", daily:"Daily: about {d} units", next_est:"Next bill (rough): {u} units, Rs.{a}",
+    need_units:"Add units to a bill to see estimates",
+    why:"Why did my bill change?", del_meter:"Delete meter", confirm_delete:"Delete this meter and all its bills?",
+    unpaid:"Unpaid bills", paid_btn:"Paid", confirm_paid:"Mark this bill as paid?", add_units:"Add units", enter_units:"Enter the units shown on the bill", history:"Bill history",
+    due:"Due", paid_on:"Paid", units_word:"units",
+    st_overdue:"Overdue", st_due_soon:"Due soon", st_upcoming:"Upcoming", st_paid:"Paid",
+    type_due:"Bill", type_paid:"Payment",
+    sms_saved:"Saved", sms_already_exists:"Already added", sms_marked_paid:"Marked as paid", sms_no_matching_bill:"No matching bill", sms_add_meter_first:"Add the meter first",
+    err_sc_exists:"This SC number is already added", err_sms_unreadable:"Could not read this SMS", err_bill_exists:"A bill for this date already exists",
+    err_bad_values:"Please check the values", err_not_found:"Not found", err_generic:"Something went wrong",
+    lim_safe:"Safe", lim_warning:"Warning", lim_exceeded:"Limit exceeded",
+    ok_added:"Added",
+    disclaimer:"Estimates are rough and use simple averages. The actual bill follows TNEB slab rates. This is not an official bill."
+  },
+  ta: {
+    language:"மொழி", key_title:"அணுகல் குறியீடு", key_hint:"இந்த ஆப்பின் அணுகல் குறியீட்டை உள்ளிடவும்", key_btn:"உள்ளே செல்", key_wrong:"குறியீடு தவறு",
+    sms_title:"TANGEDCO SMS ஒட்டவும்", sms_label:"SMS உரை", sms_btn:"பில் சேர்",
+    meter_title:"மீட்டர் சேர்", meter_name:"மீட்டர் பெயர் (வீடு / கடை)", sc_no:"SC எண்", meter_btn:"மீட்டர் சேர்",
+    bill_title:"பில்லை கைமுறையாக சேர்", select_meter:"மீட்டர்", amount:"தொகை (ரூ.)", units_opt:"யூனிட்கள் (விருப்பம்)", due_date:"கடைசி தேதி", bill_btn:"பில் சேர்",
+    limit_title:"லிமிட் சோதனை", start_reading:"முந்தைய பில்லின் ரீடிங்", current_reading:"இப்போதைய மீட்டர் ரீடிங்", days_passed:"கடந்த நாட்கள்", limit_units:"உங்கள் லிமிட் (யூனிட்)", check_btn:"சோதி",
+    limit_result:"பயன்படுத்தியது {used}, 60 நாட்களில் சுமார் {projected} யூனிட்: {status}",
+    no_meters:"மீட்டர் எதுவும் இல்லை. கீழே ஒன்றைச் சேர்க்கவும்.",
+    last_bill:"கடைசி பில்: {u} யூனிட்", daily:"தினசரி: சுமார் {d} யூனிட்", next_est:"அடுத்த பில் (தோராயம்): {u} யூனிட், ரூ.{a}",
+    need_units:"கணிப்பைப் பார்க்க பில்லில் யூனிட்களைச் சேர்க்கவும்",
+    why:"பில் ஏன் மாறியது?", del_meter:"மீட்டரை நீக்கு", confirm_delete:"இந்த மீட்டரையும் அதன் பில்களையும் நீக்கவா?",
+    unpaid:"செலுத்தாத பில்கள்", paid_btn:"செலுத்தினேன்", confirm_paid:"இந்த பில்லை செலுத்தியதாகக் குறிக்கவா?", add_units:"யூனிட் சேர்", enter_units:"பில்லில் உள்ள யூனிட்களை உள்ளிடவும்", history:"பில் வரலாறு",
+    due:"கடைசி தேதி", paid_on:"செலுத்திய தேதி", units_word:"யூனிட்",
+    st_overdue:"தாமதம்", st_due_soon:"விரைவில்", st_upcoming:"வரவிருக்கிறது", st_paid:"செலுத்தப்பட்டது",
+    type_due:"பில்", type_paid:"கட்டணம்",
+    sms_saved:"சேமிக்கப்பட்டது", sms_already_exists:"ஏற்கனவே உள்ளது", sms_marked_paid:"செலுத்தியதாகக் குறிக்கப்பட்டது", sms_no_matching_bill:"பொருந்தும் பில் இல்லை", sms_add_meter_first:"முதலில் மீட்டரைச் சேர்க்கவும்",
+    err_sc_exists:"இந்த SC எண் ஏற்கனவே உள்ளது", err_sms_unreadable:"இந்த SMS-ஐப் படிக்க முடியவில்லை", err_bill_exists:"இந்த தேதிக்கு பில் ஏற்கனவே உள்ளது",
+    err_bad_values:"மதிப்புகளைச் சரிபார்க்கவும்", err_not_found:"கிடைக்கவில்லை", err_generic:"ஏதோ தவறு நடந்தது",
+    lim_safe:"பாதுகாப்பு", lim_warning:"எச்சரிக்கை", lim_exceeded:"லிமிட் தாண்டிவிட்டது",
+    ok_added:"சேர்க்கப்பட்டது",
+    disclaimer:"கணிப்புகள் தோராயமானவை, எளிய சராசரியைப் பயன்படுத்துகின்றன. உண்மையான பில் TNEB ஸ்லாப் விகிதங்களின்படி இருக்கும். இது அதிகாரப்பூர்வ பில் அல்ல."
+  },
+  tg: {
+    language:"Language", key_title:"Access code", key_hint:"Indha app-oda access code-a podunga", key_btn:"Ulle po", key_wrong:"Code thappu",
+    sms_title:"TANGEDCO SMS paste pannunga", sms_label:"SMS text", sms_btn:"Bill add pannu",
+    meter_title:"Meter add pannunga", meter_name:"Meter peyar (Veedu / Kadai)", sc_no:"SC number", meter_btn:"Meter add pannu",
+    bill_title:"Bill-a kaiyaala add pannunga", select_meter:"Meter", amount:"Amount (Rs.)", units_opt:"Units (optional)", due_date:"Due date", bill_btn:"Bill add pannu",
+    limit_title:"Limit check", start_reading:"Pona bill reading", current_reading:"Ippo meter reading", days_passed:"Ethana naal aachu", limit_units:"Unga limit (units)", check_btn:"Check pannu",
+    limit_result:"Used {used}, 60 naal-la approx {projected} units: {status}",
+    no_meters:"Meter onnum illa. Keezha oru meter add pannunga.",
+    last_bill:"Last bill: {u} units", daily:"Daily: approx {d} units", next_est:"Next bill (rough): {u} units, Rs.{a}",
+    need_units:"Estimate paaka bill-la units add pannunga",
+    why:"Yen bill maariduchu?", del_meter:"Meter-a delete pannu", confirm_delete:"Indha meter-um adhoda bills-um delete pannalaamaa?",
+    unpaid:"Kattaadha bills", paid_btn:"Kattiten", confirm_paid:"Indha bill-a paid nu mark pannalaamaa?", add_units:"Units add pannu", enter_units:"Bill-la irukkura units-a podunga", history:"Bill history",
+    due:"Due", paid_on:"Paid", units_word:"units",
+    st_overdue:"Overdue", st_due_soon:"Seekiram due", st_upcoming:"Varapora", st_paid:"Paid",
+    type_due:"Bill", type_paid:"Payment",
+    sms_saved:"Saved", sms_already_exists:"Already irukku", sms_marked_paid:"Paid nu mark aachu", sms_no_matching_bill:"Match aagura bill illa", sms_add_meter_first:"Mudhalla meter add pannunga",
+    err_sc_exists:"Indha SC number already irukku", err_sms_unreadable:"SMS format puriyala", err_bill_exists:"Indha date-ku bill already irukku",
+    err_bad_values:"Values-a check pannunga", err_not_found:"Kedaikkala", err_generic:"Edho thappaagiduchu",
+    lim_safe:"Safe", lim_warning:"Warning", lim_exceeded:"Limit thaandiduchu",
+    ok_added:"Added",
+    disclaimer:"Estimates rough dhaan, simple average vechu kanakku. Unmaiyaana bill TNEB slab rates padi varum. Idhu official bill illa."
+  }
+};
+
+const $ = id => document.getElementById(id);
+let lang = "en", key = "", latest = 0, lastData = null;
+
+function store(op, k, v){
+  try { return op === "get" ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; }
+}
+function t(k, vars){
+  let s = (I18N[lang] && I18N[lang][k]) ?? I18N.en[k] ?? k;
+  for (const [a, b] of Object.entries(vars || {})) s = s.replaceAll("{" + a + "}", b);
+  return s;
+}
+function el(tag, props, ...kids){
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})){
+    if (k === "class") n.className = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v);
+  }
+  for (const c of kids.flat()){
+    if (c == null) continue;
+    n.append(typeof c === "object" ? c : document.createTextNode(String(c)));
+  }
+  return n;
+}
+function put(node, ...kids){ node.append(...kids.flat()); return node; }
+function applyStatic(){
+  document.documentElement.lang = lang === "ta" ? "ta" : "en";
+  document.querySelectorAll("[data-i18n]").forEach(n => { n.textContent = t(n.dataset.i18n); });
+}
+function errText(e){ return t("err_" + (e.code || "generic")) !== "err_" + (e.code || "generic") ? t("err_" + e.code) : t("err_generic"); }
+
+async function api(path, opts){
+  opts = opts || {};
+  const res = await fetch("/api" + path, {
+    ...opts,
+    headers: { "Content-Type": "application/json", "X-Key": key, ...(opts.headers || {}) }
+  });
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (res.status === 401){ showGate(true); const e = new Error("bad_key"); e.code = "bad_key"; throw e; }
+  if (!res.ok){
+    const e = new Error("api");
+    e.code = typeof (data && data.detail) === "string" ? data.detail : "bad_values";
+    throw e;
+  }
+  return data;
+}
+function showGate(on){ $("gate").style.display = on ? "flex" : "none"; }
+
+function statusChip(st){ return el("span", { class: "chip " + st }, t("st_" + st)); }
+
+function billRow(b, meterName){
+  const line1 = el("div", {},
+    el("b", {}, "Rs." + b.amount), " ",
+    statusChip(b.status));
+  const info = el("div", { class: "muted" },
+    t("due") + ": " + b.due_date,
+    b.units ? " · " + b.units + " " + t("units_word") : "",
+    b.paid_date ? " · " + t("paid_on") + ": " + b.paid_date : "");
+  const row = el("div", { class: "bill" }, line1, info);
+  if (!b.paid_date){
+    const actions = el("div", { class: "row" },
+      el("button", { class: "primary", onclick: () => payBill(b.id) }, t("paid_btn")));
+    if (!b.units) actions.append(el("button", { onclick: () => setUnits(b.id) }, t("add_units")));
+    row.append(actions);
+  }
+  return row;
+}
+
+function meterCard(m){
+  const s = m.summary;
+  const card = el("div", { class: "card" },
+    el("h2", {}, m.name, " ", el("span", { class: "muted" }, m.sc_hint)));
+  if (s.message_code){
+    card.append(el("p", { class: "muted" }, t(s.message_code)));
+  } else {
+    card.append(
+      el("div", {}, t("last_bill", { u: s.last_units })),
+      el("div", {}, t("daily", { d: s.approx_daily_units })),
+      el("div", {}, t("next_est", { u: s.next_units_estimate, a: s.next_amount_rough })));
+  }
+  const box = el("div");
+  card.append(el("div", { class: "row" },
+    el("button", { onclick: () => showExplain(m.id, box) }, t("why")),
+    el("button", { class: "danger", onclick: () => delMeter(m.id) }, t("del_meter"))), box);
+
+  const unpaid = m.bills.filter(b => !b.paid_date);
+  if (unpaid.length){
+    put(card, el("h2", { style: "margin-top:12px" }, t("unpaid")), unpaid.map(b => billRow(b)));
+  }
+  if (m.bills.length){
+    card.append(el("details", { style: "margin:12px 0 0;padding:8px 10px" },
+      el("summary", {}, t("history")), m.bills.map(b => billRow(b))));
+  }
+  return card;
+}
+
+function render(){
+  const root = $("meters");
+  root.replaceChildren();
+  const data = lastData;
+  if (!data) return;
+  if (!data.meters.length) root.append(el("p", { class: "muted" }, t("no_meters")));
+  data.meters.forEach(m => root.append(meterCard(m)));
+  const sel = $("bMeter"), prev = sel.value;
+  sel.replaceChildren(...data.meters.map(m => el("option", { value: m.id }, m.name + " " + m.sc_hint)));
+  if (prev) sel.value = prev;
+}
+
+async function load(){
+  const mine = ++latest;
+  const data = await api("/dashboard");
+  if (mine !== latest) return;
+  lastData = data;
+  render();
+}
+
+async function showExplain(id, box){
+  try {
+    const d = await api("/meters/" + id + "/explain?lang=" + lang);
+    const out = el("div", { class: "explain" });
+    if (d.message) out.append(el("p", {}, d.message));
+    else put(out,
+      el("b", {}, d.headline),
+      d.possible_reasons.map(r => el("p", {}, "• " + r)),
+      d.tips.map(x => el("p", {}, "✔ " + x)),
+      el("p", { class: "muted" }, d.note));
+    box.replaceChildren(out);
+  } catch (e){ box.replaceChildren(el("p", { class: "msg" }, errText(e))); }
+}
+
+async function payBill(id){
+  if (!confirm(t("confirm_paid"))) return;
+  try { await api("/bills/" + id + "/pay", { method: "POST" }); await load(); } catch (e){ alert(errText(e)); }
+}
+async function setUnits(id){
+  const v = parseInt(prompt(t("enter_units")), 10);
+  if (!v || v < 1) return;
+  try { await api("/bills/" + id + "/units?units=" + v, { method: "PUT" }); await load(); } catch (e){ alert(errText(e)); }
+}
+async function delMeter(id){
+  if (!confirm(t("confirm_delete"))) return;
+  try { await api("/meters/" + id, { method: "DELETE" }); await load(); } catch (e){ alert(errText(e)); }
+}
+
+function bind(formId, msgId, fn){
+  $(formId).addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const msg = $(msgId);
+    msg.textContent = "";
+    try { msg.textContent = (await fn()) || ""; } catch (e){ msg.textContent = errText(e); }
+  });
+}
+
+bind("smsForm", "smsMsg", async () => {
+  const rows = await api("/sms", { method: "POST", body: JSON.stringify({ text: $("smsText").value }) });
+  $("smsText").value = "";
+  await load();
+  return rows.map(r => t("type_" + r.type) + " Rs." + r.amount + (r.units ? " · " + r.units + " " + t("units_word") : "") +
+    " · " + r.date + " → " + t("sms_" + r.status)).join("\n");
+});
+bind("meterForm", "meterMsg", async () => {
+  await api("/meters", { method: "POST", body: JSON.stringify({ name: $("mName").value, sc_no: $("mSc").value.trim() }) });
+  $("mName").value = ""; $("mSc").value = "";
+  await load();
+  return t("ok_added");
+});
+bind("billForm", "billMsg", async () => {
+  const units = $("bUnits").value;
+  await api("/bills", { method: "POST", body: JSON.stringify({
+    meter_id: Number($("bMeter").value), amount: Number($("bAmount").value),
+    units: units ? Number(units) : null, due_date: $("bDue").value }) });
+  $("bAmount").value = ""; $("bUnits").value = ""; $("bDue").value = "";
+  await load();
+  return t("ok_added");
+});
+bind("limitForm", "limitMsg", async () => {
+  const q = new URLSearchParams({
+    start_reading: $("lStart").value, current_reading: $("lCur").value,
+    days_passed: $("lDays").value, limit: $("lLim").value });
+  const d = await api("/limit-check?" + q);
+  return t("limit_result", { used: d.used, projected: d.projected, status: t("lim_" + d.status) });
+});
+
+$("gateForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  key = $("keyInput").value;
+  try {
+    await api("/ping");
+    store("set", "ww_key", key);
+    showGate(false);
+    $("gateMsg").textContent = "";
+    await load();
+  } catch { $("gateMsg").textContent = t("key_wrong"); }
+});
+
+$("lang").addEventListener("change", () => {
+  lang = $("lang").value;
+  store("set", "ww_lang", lang);
+  applyStatic();
+  render();
+});
+
+(async function boot(){
+  const saved = store("get", "ww_lang");
+  lang = I18N[saved] ? saved : (navigator.language || "").toLowerCase().startsWith("ta") ? "ta" : "en";
+  $("lang").value = lang;
+  applyStatic();
+  key = store("get", "ww_key") || "";
+  try { await api("/ping"); await load(); }
+  catch (e){ if (e.code !== "bad_key") $("meters").append(el("p", { class: "msg" }, errText(e))); }
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+})();
+</script>
+</body>
+</html>
