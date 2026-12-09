@@ -1,33 +1,42 @@
 import os
-import secrets
 import sqlite3
 from contextlib import asynccontextmanager, contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from alerts import due_status, limit_status
+from auth import (DUMMY_HASH, Limiter, check_password, hash_password, new_token,
+                  normalize_email, token_hash, verify_password)
 from explain import explain
 from sms_parser import parse_sms
 from stats import summary
+from tariff import domestic_bill
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 SQLITE_PATH = os.getenv("SQLITE_PATH", "wattwise.db")
-APP_KEY = os.getenv("APP_KEY", "")
 PG = DATABASE_URL.startswith("postgres")
 IST = ZoneInfo("Asia/Kolkata")
+COOKIE = "ww_session"
+SESSION_DAYS = 30
 
 if PG:
     import psycopg
     from psycopg.rows import dict_row
 
+login_limiter = Limiter(limit=5, window=15 * 60)      # per email + IP
+email_limiter = Limiter(limit=20, window=15 * 60)     # per email, any IP
+signup_limiter = Limiter(limit=10, window=60 * 60)    # per IP
+delete_limiter = Limiter(limit=5, window=15 * 60)     # per account
 
+
+# ---------------------------------------------------------------- database
 class Conn:
-    """Tiny wrapper so the same SQL (written with ?) runs on SQLite and Postgres."""
+    """Same SQL (written with ?) runs on SQLite and Postgres."""
 
     def __init__(self, raw):
         self.raw = raw
@@ -56,14 +65,47 @@ def db():
         raw.close()
 
 
+def table_exists(con, name):
+    if PG:
+        sql = ("SELECT 1 FROM information_schema.tables "
+               "WHERE table_schema = current_schema() AND table_name = ?")
+    else:
+        sql = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
+    return bool(con.q(sql, (name,)).fetchone())
+
+
+def column_exists(con, table, col):
+    if PG:
+        return bool(con.q(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+            "AND table_name = ? AND column_name = ?", (table, col)).fetchone())
+    return any(r["name"] == col for r in con.q(f"PRAGMA table_info({table})").fetchall())
+
+
 def init_db():
     pk = "SERIAL PRIMARY KEY" if PG else "INTEGER PRIMARY KEY AUTOINCREMENT"
     real = "DOUBLE PRECISION" if PG else "REAL"
     with db() as con:
+        if table_exists(con, "meters") and not column_exists(con, "meters", "user_id"):
+            print("WattWise: upgrading from the single-user version, old test data is dropped")
+            con.q("DROP TABLE IF EXISTS bills")
+            con.q("DROP TABLE IF EXISTS meters")
+        con.q(f"""CREATE TABLE IF NOT EXISTS users (
+            id {pk},
+            email TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL)""")
+        con.q("""CREATE TABLE IF NOT EXISTS sessions (
+            token_hash TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            expires_at TEXT NOT NULL)""")
         con.q(f"""CREATE TABLE IF NOT EXISTS meters (
             id {pk},
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             name TEXT NOT NULL,
-            sc_no TEXT NOT NULL UNIQUE)""")
+            sc_no TEXT NOT NULL,
+            UNIQUE (user_id, sc_no))""")
         con.q(f"""CREATE TABLE IF NOT EXISTS bills (
             id {pk},
             meter_id INTEGER NOT NULL REFERENCES meters(id) ON DELETE CASCADE,
@@ -80,16 +122,82 @@ async def lifespan(app):
     yield
 
 
-def auth(x_key: str = Header(default="")):
-    if APP_KEY and not secrets.compare_digest(x_key.encode(), APP_KEY.encode()):
-        raise HTTPException(401, "bad_key")
+# ---------------------------------------------------------------- helpers
+def now_iso(delta=timedelta(0)):
+    return (datetime.now(timezone.utc) + delta).isoformat(timespec="seconds")
 
 
-app = FastAPI(title="WattWise", lifespan=lifespan)
-api = APIRouter(prefix="/api", dependencies=[Depends(auth)])
+def client_ip(request: Request):
+    fwd = request.headers.get("x-forwarded-for", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
 
 
-class Meter(BaseModel):
+def is_https(request: Request):
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+
+
+def start_session(con, request, response, user_id):
+    token = new_token()
+    con.q("DELETE FROM sessions WHERE expires_at < ?", (now_iso(),))
+    con.q("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+          (token_hash(token), user_id, now_iso(timedelta(days=SESSION_DAYS))))
+    response.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True,
+                        samesite="lax", secure=is_https(request), path="/")
+
+
+def current_user(request: Request):
+    token = request.cookies.get(COOKIE)
+    if not token:
+        raise HTTPException(401, "not_logged_in")
+    with db() as con:
+        row = con.q(
+            "SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id "
+            "WHERE s.token_hash = ? AND s.expires_at > ?",
+            (token_hash(token), now_iso())).fetchone()
+    if not row:
+        raise HTTPException(401, "not_logged_in")
+    return dict(row)
+
+
+def owned_meter(con, meter_id, user_id):
+    row = con.q("SELECT * FROM meters WHERE id = ? AND user_id = ?", (meter_id, user_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "not_found")
+    return dict(row)
+
+
+def owned_bill(con, bill_id, user_id):
+    row = con.q(
+        "SELECT b.* FROM bills b JOIN meters m ON m.id = b.meter_id "
+        "WHERE b.id = ? AND m.user_id = ?", (bill_id, user_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "not_found")
+    return dict(row)
+
+
+def hint(sc_no):
+    return "•" * 4 + sc_no[-4:]
+
+
+# ---------------------------------------------------------------- models
+class Signup(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=128)
+
+
+class Login(BaseModel):
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=128)
+
+
+class PasswordOnly(BaseModel):
+    password: str = Field(max_length=128)
+
+
+class MeterIn(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     sc_no: str = Field(pattern=r"^\d{5,20}$")
 
@@ -98,169 +206,309 @@ class SMS(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
 
 
-class ManualBill(BaseModel):
+class BillIn(BaseModel):
     meter_id: int
     amount: float = Field(gt=0, lt=10_000_000)
     units: int | None = Field(default=None, gt=0, lt=1_000_000)
     due_date: date
 
 
-def hint(sc_no):
-    return "•" * 4 + sc_no[-4:]
+class BillEdit(BaseModel):
+    amount: float = Field(gt=0, lt=10_000_000)
+    units: int | None = Field(default=None, gt=0, lt=1_000_000)
+    due_date: date
+    paid_date: date | None = None
 
 
-@api.get("/ping")
-def ping():
-    return {"ok": True}
+# ---------------------------------------------------------------- routers
+public = APIRouter(prefix="/api")
+private = APIRouter(prefix="/api", dependencies=[Depends(current_user)])
 
 
-@api.post("/meters")
-def add_meter(meter: Meter):
+@public.get("/calc")
+def calc(units: int = Query(ge=0, le=20000)):
+    return domestic_bill(units)
+
+
+@public.post("/auth/signup")
+def signup(body: Signup, request: Request, response: Response):
+    ip = client_ip(request)
+    if signup_limiter.blocked(ip):
+        raise HTTPException(429, "too_many_attempts")
+    email = normalize_email(body.email)
+    if not email:
+        raise HTTPException(422, "bad_email")
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "bad_values")
+    if check_password(body.password, email):
+        raise HTTPException(422, "weak_password")
+    signup_limiter.hit(ip)
     with db() as con:
         row = con.q(
-            "INSERT INTO meters (name, sc_no) VALUES (?, ?) "
-            "ON CONFLICT (sc_no) DO NOTHING RETURNING id",
-            (meter.name.strip(), meter.sc_no),
-        ).fetchone()
+            "INSERT INTO users (email, name, password_hash, created_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (email) DO NOTHING RETURNING id",
+            (email, name, hash_password(body.password), now_iso())).fetchone()
+        if not row:
+            raise HTTPException(409, "email_exists")
+        start_session(con, request, response, row["id"])
+    return {"name": name, "email": email}
+
+
+@public.post("/auth/login")
+def login(body: Login, request: Request, response: Response):
+    email = normalize_email(body.email) or ""
+    k_ip, k_email = f"{email}|{client_ip(request)}", email or "-"
+    if login_limiter.blocked(k_ip) or email_limiter.blocked(k_email):
+        raise HTTPException(429, "too_many_attempts")
+    with db() as con:
+        user = con.q("SELECT * FROM users WHERE email = ?", (email,)).fetchone() if email else None
+        ok = verify_password(body.password, user["password_hash"] if user else DUMMY_HASH)
+        if not (user and ok):
+            login_limiter.hit(k_ip)
+            email_limiter.hit(k_email)
+            raise HTTPException(401, "bad_credentials")
+        login_limiter.reset(k_ip)
+        start_session(con, request, response, user["id"])
+    return {"name": user["name"], "email": user["email"]}
+
+
+@public.post("/auth/logout")
+def logout(request: Request, response: Response):
+    token = request.cookies.get(COOKIE)
+    if token:
+        with db() as con:
+            con.q("DELETE FROM sessions WHERE token_hash = ?", (token_hash(token),))
+    response.delete_cookie(COOKIE, path="/")
+    return {"status": "ok"}
+
+
+@private.get("/me")
+def me(user: dict = Depends(current_user)):
+    return {"name": user["name"], "email": user["email"]}
+
+
+@private.post("/me/delete")
+def delete_me(body: PasswordOnly, response: Response, user: dict = Depends(current_user)):
+    key = f"del|{user['id']}"
+    if delete_limiter.blocked(key):
+        raise HTTPException(429, "too_many_attempts")
+    with db() as con:
+        row = con.q("SELECT password_hash FROM users WHERE id = ?", (user["id"],)).fetchone()
+        if not verify_password(body.password, row["password_hash"]):
+            delete_limiter.hit(key)
+            raise HTTPException(403, "bad_credentials")
+        con.q("DELETE FROM bills WHERE meter_id IN (SELECT id FROM meters WHERE user_id = ?)", (user["id"],))
+        con.q("DELETE FROM meters WHERE user_id = ?", (user["id"],))
+        con.q("DELETE FROM sessions WHERE user_id = ?", (user["id"],))
+        con.q("DELETE FROM users WHERE id = ?", (user["id"],))
+    response.delete_cookie(COOKIE, path="/")
+    return {"status": "deleted"}
+
+
+# ---- meters
+@private.post("/meters")
+def add_meter(meter: MeterIn, user: dict = Depends(current_user)):
+    with db() as con:
+        row = con.q(
+            "INSERT INTO meters (user_id, name, sc_no) VALUES (?, ?, ?) "
+            "ON CONFLICT (user_id, sc_no) DO NOTHING RETURNING id",
+            (user["id"], meter.name.strip(), meter.sc_no)).fetchone()
     if not row:
         raise HTTPException(409, "sc_exists")
     return {"id": row["id"]}
 
 
-@api.delete("/meters/{meter_id}")
-def delete_meter(meter_id: int):
+@private.put("/meters/{meter_id}")
+def edit_meter(meter_id: int, meter: MeterIn, user: dict = Depends(current_user)):
     with db() as con:
+        owned_meter(con, meter_id, user["id"])
+        clash = con.q("SELECT id FROM meters WHERE user_id = ? AND sc_no = ? AND id <> ?",
+                      (user["id"], meter.sc_no, meter_id)).fetchone()
+        if clash:
+            raise HTTPException(409, "sc_exists")
+        con.q("UPDATE meters SET name = ?, sc_no = ? WHERE id = ?",
+              (meter.name.strip(), meter.sc_no, meter_id))
+    return {"status": "updated"}
+
+
+@private.delete("/meters/{meter_id}")
+def delete_meter(meter_id: int, user: dict = Depends(current_user)):
+    with db() as con:
+        owned_meter(con, meter_id, user["id"])
         con.q("DELETE FROM bills WHERE meter_id = ?", (meter_id,))
-        cur = con.q("DELETE FROM meters WHERE id = ?", (meter_id,))
-        if not cur.rowcount:
-            raise HTTPException(404, "not_found")
+        con.q("DELETE FROM meters WHERE id = ?", (meter_id,))
     return {"status": "deleted"}
 
 
-@api.post("/sms")
-def add_sms(sms: SMS):
+# ---- bills
+@private.post("/sms")
+def add_sms(sms: SMS, user: dict = Depends(current_user)):
     rows = parse_sms(sms.text)
     if not rows:
         raise HTTPException(422, "sms_unreadable")
-
     results = []
     with db() as con:
         # due SMS first, so a paid SMS in the same paste finds its bill
         for r in sorted(rows, key=lambda r: r["type"] != "due"):
-            meter = con.q("SELECT id FROM meters WHERE sc_no = ?", (r["sc_no"],)).fetchone()
+            meter = con.q("SELECT id FROM meters WHERE user_id = ? AND sc_no = ?",
+                          (user["id"], r["sc_no"])).fetchone()
             if not meter:
                 status = "add_meter_first"
             elif r["type"] == "due":
                 row = con.q(
                     "INSERT INTO bills (meter_id, amount, units, due_date) VALUES (?, ?, ?, ?) "
                     "ON CONFLICT (meter_id, due_date) DO NOTHING RETURNING id",
-                    (meter["id"], r["amount"], r["units"], r["date"]),
-                ).fetchone()
+                    (meter["id"], r["amount"], r["units"], r["date"])).fetchone()
                 status = "saved" if row else "already_exists"
             else:
                 cur = con.q(
                     "UPDATE bills SET paid_date = ? WHERE id = ("
                     "SELECT id FROM bills WHERE meter_id = ? AND amount = ? "
                     "AND paid_date IS NULL ORDER BY due_date LIMIT 1)",
-                    (r["date"], meter["id"], r["amount"]),
-                )
+                    (r["date"], meter["id"], r["amount"]))
                 status = "marked_paid" if cur.rowcount else "no_matching_bill"
-            results.append({
-                "type": r["type"], "amount": r["amount"], "units": r["units"],
-                "date": r["date"], "status": status,
-            })
+            results.append({"type": r["type"], "amount": r["amount"], "units": r["units"],
+                            "date": r["date"], "status": status})
     return results
 
 
-@api.post("/bills")
-def add_bill(b: ManualBill):
+@private.post("/bills")
+def add_bill(b: BillIn, user: dict = Depends(current_user)):
     with db() as con:
-        if not con.q("SELECT id FROM meters WHERE id = ?", (b.meter_id,)).fetchone():
-            raise HTTPException(404, "not_found")
+        owned_meter(con, b.meter_id, user["id"])
         row = con.q(
             "INSERT INTO bills (meter_id, amount, units, due_date) VALUES (?, ?, ?, ?) "
             "ON CONFLICT (meter_id, due_date) DO NOTHING RETURNING id",
-            (b.meter_id, b.amount, b.units, b.due_date.isoformat()),
-        ).fetchone()
+            (b.meter_id, b.amount, b.units, b.due_date.isoformat())).fetchone()
     if not row:
         raise HTTPException(409, "bill_exists")
     return {"id": row["id"]}
 
 
-@api.put("/bills/{bill_id}/units")
-def set_units(bill_id: int, units: int = Query(gt=0, lt=1_000_000)):
+@private.put("/bills/{bill_id}")
+def edit_bill(bill_id: int, b: BillEdit, user: dict = Depends(current_user)):
     with db() as con:
-        cur = con.q("UPDATE bills SET units = ? WHERE id = ?", (units, bill_id))
-        if not cur.rowcount:
-            raise HTTPException(404, "not_found")
+        old = owned_bill(con, bill_id, user["id"])
+        clash = con.q("SELECT id FROM bills WHERE meter_id = ? AND due_date = ? AND id <> ?",
+                      (old["meter_id"], b.due_date.isoformat(), bill_id)).fetchone()
+        if clash:
+            raise HTTPException(409, "bill_exists")
+        con.q("UPDATE bills SET amount = ?, units = ?, due_date = ?, paid_date = ? WHERE id = ?",
+              (b.amount, b.units, b.due_date.isoformat(),
+               b.paid_date.isoformat() if b.paid_date else None, bill_id))
     return {"status": "updated"}
 
 
-@api.post("/bills/{bill_id}/pay")
-def pay_bill(bill_id: int):
+@private.delete("/bills/{bill_id}")
+def delete_bill(bill_id: int, user: dict = Depends(current_user)):
+    with db() as con:
+        owned_bill(con, bill_id, user["id"])
+        con.q("DELETE FROM bills WHERE id = ?", (bill_id,))
+    return {"status": "deleted"}
+
+
+@private.put("/bills/{bill_id}/units")
+def set_units(bill_id: int, units: int = Query(gt=0, lt=1_000_000), user: dict = Depends(current_user)):
+    with db() as con:
+        owned_bill(con, bill_id, user["id"])
+        con.q("UPDATE bills SET units = ? WHERE id = ?", (units, bill_id))
+    return {"status": "updated"}
+
+
+@private.post("/bills/{bill_id}/pay")
+def pay_bill(bill_id: int, user: dict = Depends(current_user)):
     today = datetime.now(IST).date().isoformat()
     with db() as con:
-        cur = con.q(
-            "UPDATE bills SET paid_date = ? WHERE id = ? AND paid_date IS NULL",
-            (today, bill_id),
-        )
-        if not cur.rowcount:
-            raise HTTPException(404, "not_found")
+        owned_bill(con, bill_id, user["id"])
+        con.q("UPDATE bills SET paid_date = ? WHERE id = ? AND paid_date IS NULL", (today, bill_id))
     return {"status": "paid"}
 
 
-@api.get("/dashboard")
-def dashboard():
+# ---- views
+@private.get("/dashboard")
+def dashboard(user: dict = Depends(current_user)):
     today = datetime.now(IST).date()
     with db() as con:
-        meters = [dict(r) for r in con.q("SELECT * FROM meters ORDER BY id")]
-        bills = [dict(r) for r in con.q("SELECT * FROM bills ORDER BY due_date DESC")]
+        meters = [dict(r) for r in con.q("SELECT * FROM meters WHERE user_id = ? ORDER BY id", (user["id"],))]
+        bills = [dict(r) for r in con.q(
+            "SELECT b.* FROM bills b JOIN meters m ON m.id = b.meter_id "
+            "WHERE m.user_id = ? ORDER BY b.due_date DESC", (user["id"],))]
     by_meter = {m["id"]: [] for m in meters}
     for b in bills:
+        b["status"] = "paid" if b["paid_date"] else due_status(b["due_date"], today)
         by_meter[b["meter_id"]].append(b)
 
-    out = []
+    out, unpaid = [], []
     for m in meters:
         mine = by_meter[m["id"]]
-        for b in mine:
-            b["status"] = "paid" if b["paid_date"] else due_status(b["due_date"], today)
-        out.append({
-            "id": m["id"], "name": m["name"], "sc_hint": hint(m["sc_no"]),
-            "summary": summary(mine), "bills": mine[:12],
-        })
-    return {"today": today.isoformat(), "meters": out}
+        unpaid += [{**b, "meter": m["name"]} for b in mine if not b["paid_date"]]
+        out.append({"id": m["id"], "name": m["name"], "sc_hint": hint(m["sc_no"]), "sc_no": m["sc_no"],
+                    "summary": summary(mine), "bills": mine[:24]})
+    upcoming = sorted((b for b in unpaid if b["status"] != "overdue"), key=lambda b: b["due_date"])
+    nxt = upcoming[0] if upcoming else None
+    return {
+        "today": today.isoformat(),
+        "meters": out,
+        "totals": {
+            "meter_count": len(meters),
+            "unpaid_count": len(unpaid),
+            "unpaid_amount": round(sum(b["amount"] for b in unpaid), 2),
+            "overdue_count": sum(1 for b in unpaid if b["status"] == "overdue"),
+            "next_due": {"date": nxt["due_date"], "amount": nxt["amount"], "meter": nxt["meter"]} if nxt else None,
+        },
+    }
 
 
-@api.get("/meters/{meter_id}/explain")
-def meter_explain(meter_id: int, lang: str = "en"):
+@private.get("/meters/{meter_id}/explain")
+def meter_explain(meter_id: int, lang: str = "en", user: dict = Depends(current_user)):
     with db() as con:
+        owned_meter(con, meter_id, user["id"])
         rows = [dict(r) for r in con.q(
             "SELECT * FROM bills WHERE meter_id = ? ORDER BY due_date DESC", (meter_id,))]
-    return explain(rows, lang)
+    return explain(rows, lang if lang in ("en", "ta") else "en")
 
 
-@api.get("/limit-check")
-def limit_check(
-    start_reading: int = Query(ge=0),
-    current_reading: int = Query(ge=0),
-    days_passed: int = Query(gt=0, le=62),
-    limit: int = Query(gt=0),
-):
+@private.get("/limit-check")
+def limit_check(start_reading: int = Query(ge=0), current_reading: int = Query(ge=0),
+                days_passed: int = Query(gt=0, le=62), limit: int = Query(gt=0)):
     if current_reading < start_reading:
         raise HTTPException(422, "bad_values")
     return limit_status(start_reading, current_reading, days_passed, limit)
 
 
-app.include_router(api)
+# ---------------------------------------------------------------- app
+app = FastAPI(title="WattWise", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(public)
+app.include_router(private)
 
-# Frontend files. Normally they live in ./static; if the repo was uploaded flat
-# (all files in one folder) they are served from the project root instead.
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+       "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; "
+       "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "same-origin"
+    resp.headers["Content-Security-Policy"] = CSP
+    if is_https(request):
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+    if request.url.path.startswith("/api/"):
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+# Frontend files live in ./static, or next to main.py if the repo was uploaded flat.
 # Only this fixed list is ever served, so source code and databases stay private.
 BASE = Path(__file__).parent
 STATIC_DIR = BASE / "static" if (BASE / "static").is_dir() else BASE
 PUBLIC_FILES = {
     "index.html": "text/html; charset=utf-8",
-    "sw.js": "application/javascript",
+    "styles.css": "text/css; charset=utf-8",
+    "app.js": "application/javascript; charset=utf-8",
+    "sw.js": "application/javascript; charset=utf-8",
     "manifest.webmanifest": "application/manifest+json",
     "icon-192.png": "image/png",
     "icon-512.png": "image/png",
@@ -277,5 +525,5 @@ def home():
 def public_file(name: str):
     if name not in PUBLIC_FILES:
         raise HTTPException(404, "not_found")
-    headers = {"Cache-Control": "no-cache"} if name == "sw.js" else None
+    headers = {"Cache-Control": "no-cache"}
     return FileResponse(STATIC_DIR / name, media_type=PUBLIC_FILES[name], headers=headers)

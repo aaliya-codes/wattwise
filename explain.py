@@ -53,33 +53,6 @@ TEXT = {
         "tips_same": ["சுழற்சியின் நடுவில் Limit check மூலம் கண்காணியுங்கள்"],
         "note": "இவை சாத்தியமான காரணங்கள் மட்டுமே. உண்மையான காரணம் பில்லில் தெரியாது.",
     },
-    "tg": {
-        "need_two": "Compare panna kuraindhadhu 2 bills (units-oda) venum.",
-        "up": "Usage {p}% yerirukku",
-        "down": "Usage {p}% kuraindhirukku, nalla vishayam",
-        "same": "Usage approx same ({p}%)",
-        "reasons_up": [
-            "Veyil kaalam: AC / cooler / fan adhigam use aagirukkalam",
-            "Pudhu appliance (geyser, fridge, motor) serndhirukkalam",
-            "Veetla aal / shop-la neram adhigam aagirukkalam",
-            "Indha bill-la naal ennikkai konjam adhigam irukkalam",
-        ],
-        "tips_up": [
-            "AC-a 24-26 degree-la vainga",
-            "Standby-la irukkura TV, charger-a off pannunga",
-            "Geyser / motor-a thevaiyaana neram mattum use pannunga",
-            "Pazhaya fan / fridge-a star-rated model-a maathalaam",
-        ],
-        "reasons_down": [
-            "Kuraivaana AC / heater use",
-            "Veetla yaarum illaama irundhirukkalam",
-            "Indha bill-la naal ennikkai konjam kuraivaa irukkalam",
-        ],
-        "tips_down": ["Idhe pazhakkatha thodarunga"],
-        "reasons_same": ["Periya maatram illa"],
-        "tips_same": ["Limit check use panni cycle naduvula track pannunga"],
-        "note": "Idhu possible reasons mattum. Unmaiyaana kaaranam bill-la theriyaadhu.",
-    },
 }
 
 

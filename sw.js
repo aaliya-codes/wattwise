@@ -1,5 +1,5 @@
-const CACHE = "wattwise-v1";
-const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
+const CACHE = "wattwise-v3";
+const SHELL = ["/", "/styles.css", "/app.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
@@ -14,7 +14,7 @@ self.addEventListener("activate", e => {
   );
 });
 
-// Only the app shell is cached. /api responses (bill data) are never stored.
+// Only the app shell is cached. /api responses (accounts, bills) are never stored.
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;

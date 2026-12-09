@@ -10,5 +10,3 @@ services:
         value: 3.12.8
       - key: DATABASE_URL   # paste your Neon connection string in the Render dashboard
         sync: false
-      - key: APP_KEY        # Render generates it; read it in the dashboard, share only with family
-        generateValue: true
