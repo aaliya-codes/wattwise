@@ -1,12 +1,13 @@
-"""Tiny SMTP sender. Does nothing unless SMTP_HOST, SMTP_USER, SMTP_PASSWORD are set."""
+"""Sends email over HTTPS (Brevo API) because Render's free plan blocks SMTP ports.
+Does nothing unless BREVO_API_KEY and MAIL_FROM are set."""
+import json
 import os
-import smtplib
-import ssl
-from email.message import EmailMessage
+import sys
+import urllib.request
 
 
 def configured():
-    return all(os.getenv(k) for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"))
+    return bool(os.getenv("BREVO_API_KEY") and os.getenv("MAIL_FROM"))
 
 
 def public_url():
@@ -16,22 +17,20 @@ def public_url():
 def send(to, subject, body):
     if not configured():
         return False
-    msg = EmailMessage()
-    msg["From"] = os.getenv("SMTP_FROM") or os.environ["SMTP_USER"]
-    msg["To"] = to
-    msg["Subject"] = subject
-    msg.set_content(body)
-    host, port = os.environ["SMTP_HOST"], int(os.getenv("SMTP_PORT", "465"))
+    payload = json.dumps({
+        "sender": {"name": "WattWise", "email": os.environ["MAIL_FROM"]},
+        "to": [{"email": to}],
+        "subject": subject,
+        "textContent": body,
+    }).encode()
+    req = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email", data=payload, method="POST",
+        headers={"api-key": os.environ["BREVO_API_KEY"], "content-type": "application/json", "accept": "application/json"})
     try:
-        if port == 465:
-            with smtplib.SMTP_SSL(host, port, context=ssl.create_default_context(), timeout=15) as s:
-                s.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
-                s.send_message(msg)
-        else:
-            with smtplib.SMTP(host, port, timeout=15) as s:
-                s.starttls(context=ssl.create_default_context())
-                s.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
-                s.send_message(msg)
-        return True
-    except Exception:
-        return False
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return 200 <= r.status < 300
+    except urllib.error.HTTPError as e:
+        print(f"WattWise mail failed: HTTP {e.code} {e.read()[:200]!r}", file=sys.stderr)
+    except Exception as e:  # network problems must not break the request
+        print(f"WattWise mail failed: {type(e).__name__}", file=sys.stderr)
+    return False
