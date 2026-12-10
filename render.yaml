@@ -10,3 +10,10 @@ services:
         value: 3.12.8
       - key: DATABASE_URL   # paste your Neon connection string in the Render dashboard
         sync: false
+      # Optional: password reset emails (Gmail app password works). Leave unset to switch the feature off.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false

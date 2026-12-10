@@ -143,3 +143,12 @@ dialog h3{font-size:1rem;margin:20px 0 4px}
 @media (prefers-reduced-motion: reduce){
   .strip,details.hist summary::after{transition:none}
 }
+
+.watch{background:var(--panel2);border:1px solid var(--gold);border-radius:14px;padding:14px 16px;margin-top:16px}
+.watch.over{border-color:var(--chilli)}
+.watch h3{font-size:1rem;margin-bottom:6px}
+.watch p{margin:4px 0;font-size:.93rem}
+.trend{margin-top:16px}
+.trend h3{font-size:.95rem;color:var(--muted);font-weight:600}
+.trend svg{width:100%;height:auto;display:block;margin-top:6px}
+.btnlink{display:inline-flex;align-items:center;min-height:44px;margin-top:8px;color:var(--sky);font-weight:600}

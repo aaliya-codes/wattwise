@@ -208,3 +208,54 @@ def test_delete_account(apps):
         assert con.q("SELECT COUNT(*) AS n FROM users WHERE email = 'ravi@example.com'").fetchone()["n"] == 0
     # a's data is untouched
     assert a.get("/api/dashboard").json()["meters"][0]["name"] == "Main shop"
+
+
+def test_password_reset(apps, monkeypatch):
+    import mailer
+    sent = []
+    monkeypatch.setattr(mailer, "configured", lambda: True)
+    monkeypatch.setattr(mailer, "public_url", lambda: "https://example.test")
+    monkeypatch.setattr(mailer, "send", lambda to, subj, body: sent.append((to, body)) or True)
+    for lim in (main.forgot_ip_limiter, main.forgot_email_limiter, main.reset_limiter):
+        lim.__init__(lim.limit, lim.window)
+    c = apps[0]
+    c.cookies.clear()
+    signup(c, "reset@example.com")
+    assert c.get("/api/auth/features").json() == {"reset_email": True}
+    # unknown and known emails get the same answer
+    a = c.post("/api/auth/forgot", json={"email": "nobody@example.com"})
+    b = c.post("/api/auth/forgot", json={"email": "reset@example.com"})
+    assert a.status_code == b.status_code == 200 and a.json() == b.json()
+    assert len(sent) == 1 and sent[0][0] == "reset@example.com"
+    token = sent[0][1].split("token=")[1].split()[0]
+    assert c.post("/api/auth/reset", json={"token": "wrong", "password": "Brand-new-pass-9"}).status_code == 400
+    assert c.post("/api/auth/reset", json={"token": token, "password": "password123"}).status_code == 422
+    assert c.post("/api/auth/reset", json={"token": token, "password": "Brand-new-pass-9"}).status_code == 200
+    assert c.get("/api/me").status_code == 401                      # old sessions are gone
+    assert c.post("/api/auth/reset", json={"token": token, "password": "Another-pass-77"}).status_code == 400  # one use
+    assert c.post("/api/auth/login", json={"email": "reset@example.com", "password": "Brand-new-pass-9"}).status_code == 200
+
+
+def test_reset_without_email_setup(apps, monkeypatch):
+    import mailer
+    monkeypatch.setattr(mailer, "configured", lambda: False)
+    c = apps[0]
+    c.cookies.clear()
+    assert c.get("/api/auth/features").json() == {"reset_email": False}
+    assert c.post("/api/auth/forgot", json={"email": "x@example.com"}).json() == {"status": "ok"}
+
+
+def test_export_csv_and_watch(apps):
+    c = apps[0]
+    c.cookies.clear()
+    signup(c, "csv@example.com")
+    m = c.post("/api/meters", json={"name": "=cmd", "sc_no": "123456789"}).json()
+    for due, u, amt in ((date.today() + timedelta(days=3), 540, 2700), (date.today() - timedelta(days=50), 520, 2500)):
+        assert c.post("/api/bills", json={"meter_id": m["id"], "amount": amt, "units": u, "due_date": due.isoformat()}).status_code == 200
+    r = c.get("/api/export.csv")
+    assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
+    assert "'=cmd" in r.text and "2700" in r.text
+    d = c.get("/api/dashboard").json()["meters"][0]
+    assert d["watch"]["level"] == "over" and d["watch"]["jump"] == 478
+    c.cookies.clear()
+    assert c.get("/api/export.csv").status_code == 401
