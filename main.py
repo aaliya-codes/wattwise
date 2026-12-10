@@ -1,3 +1,5 @@
+import csv
+import io
 import os
 import sqlite3
 from contextlib import asynccontextmanager, contextmanager
@@ -5,17 +7,18 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from alerts import due_status, limit_status
 from auth import (DUMMY_HASH, Limiter, check_password, hash_password, new_token,
                   normalize_email, token_hash, verify_password)
+import mailer
 from explain import explain
 from sms_parser import parse_sms
 from stats import summary
-from tariff import domestic_bill
+from tariff import THRESHOLD, domestic_bill
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 SQLITE_PATH = os.getenv("SQLITE_PATH", "wattwise.db")
@@ -32,6 +35,9 @@ login_limiter = Limiter(limit=5, window=15 * 60)      # per email + IP
 email_limiter = Limiter(limit=20, window=15 * 60)     # per email, any IP
 signup_limiter = Limiter(limit=10, window=60 * 60)    # per IP
 delete_limiter = Limiter(limit=5, window=15 * 60)     # per account
+forgot_ip_limiter = Limiter(limit=10, window=60 * 60)     # per IP
+forgot_email_limiter = Limiter(limit=3, window=60 * 60)   # per email
+reset_limiter = Limiter(limit=10, window=15 * 60)         # per IP
 
 
 # ---------------------------------------------------------------- database
@@ -97,6 +103,10 @@ def init_db():
             password_hash TEXT NOT NULL,
             created_at TEXT NOT NULL)""")
         con.q("""CREATE TABLE IF NOT EXISTS sessions (
+            token_hash TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            expires_at TEXT NOT NULL)""")
+        con.q("""CREATE TABLE IF NOT EXISTS password_resets (
             token_hash TEXT PRIMARY KEY,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             expires_at TEXT NOT NULL)""")
@@ -193,6 +203,15 @@ class Login(BaseModel):
     password: str = Field(max_length=128)
 
 
+class Forgot(BaseModel):
+    email: str = Field(max_length=254)
+
+
+class ResetIn(BaseModel):
+    token: str = Field(max_length=200)
+    password: str = Field(max_length=128)
+
+
 class PasswordOnly(BaseModel):
     password: str = Field(max_length=128)
 
@@ -271,6 +290,57 @@ def login(body: Login, request: Request, response: Response):
         login_limiter.reset(k_ip)
         start_session(con, request, response, user["id"])
     return {"name": user["name"], "email": user["email"]}
+
+
+@public.get("/auth/features")
+def features():
+    return {"reset_email": mailer.configured() and bool(mailer.public_url())}
+
+
+@public.post("/auth/forgot")
+def forgot(body: Forgot, request: Request, tasks: BackgroundTasks):
+    """Always answers the same way, so nobody can use it to find out which emails have accounts."""
+    ip = client_ip(request)
+    email = normalize_email(body.email)
+    if forgot_ip_limiter.blocked(ip):
+        raise HTTPException(429, "too_many_attempts")
+    forgot_ip_limiter.hit(ip)
+    if not (email and mailer.configured() and mailer.public_url()):
+        return {"status": "ok"}
+    if forgot_email_limiter.blocked(email):
+        return {"status": "ok"}
+    forgot_email_limiter.hit(email)
+    with db() as con:
+        user = con.q("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        if user:
+            token = new_token()
+            con.q("DELETE FROM password_resets WHERE expires_at < ? OR user_id = ?", (now_iso(), user["id"]))
+            con.q("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+                  (token_hash(token), user["id"], now_iso(timedelta(minutes=30))))
+            link = f"{mailer.public_url()}/#/reset?token={token}"
+            tasks.add_task(mailer.send, email, "Reset your WattWise password",
+                           "Open this link within 30 minutes to choose a new password:\n\n" + link +
+                           "\n\nIf you did not ask for this, ignore this email. Your password stays the same.")
+    return {"status": "ok"}
+
+
+@public.post("/auth/reset")
+def reset_password(body: ResetIn, request: Request):
+    ip = client_ip(request)
+    if reset_limiter.blocked(ip):
+        raise HTTPException(429, "too_many_attempts")
+    reset_limiter.hit(ip)
+    with db() as con:
+        row = con.q("SELECT r.user_id, u.email FROM password_resets r JOIN users u ON u.id = r.user_id "
+                    "WHERE r.token_hash = ? AND r.expires_at > ?", (token_hash(body.token), now_iso())).fetchone()
+        if not row:
+            raise HTTPException(400, "bad_reset_link")
+        if check_password(body.password, row["email"]):
+            raise HTTPException(422, "weak_password")
+        con.q("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(body.password), row["user_id"]))
+        con.q("DELETE FROM password_resets WHERE user_id = ?", (row["user_id"],))
+        con.q("DELETE FROM sessions WHERE user_id = ?", (row["user_id"],))
+    return {"status": "ok"}
 
 
 @public.post("/auth/logout")
@@ -443,8 +513,9 @@ def dashboard(user: dict = Depends(current_user)):
     for m in meters:
         mine = by_meter[m["id"]]
         unpaid += [{**b, "meter": m["name"]} for b in mine if not b["paid_date"]]
+        sm = summary(mine)
         out.append({"id": m["id"], "name": m["name"], "sc_hint": hint(m["sc_no"]), "sc_no": m["sc_no"],
-                    "summary": summary(mine), "bills": mine[:24]})
+                    "summary": sm, "watch": watch(sm), "bills": mine[:24]})
     upcoming = sorted((b for b in unpaid if b["status"] != "overdue"), key=lambda b: b["due_date"])
     nxt = upcoming[0] if upcoming else None
     return {
@@ -458,6 +529,40 @@ def dashboard(user: dict = Depends(current_user)):
             "next_due": {"date": nxt["due_date"], "amount": nxt["amount"], "meter": nxt["meter"]} if nxt else None,
         },
     }
+
+
+def watch(sm):
+    """Is the estimated next bill near or above the 500-unit mark where free units drop?"""
+    est = sm.get("next_units_estimate")
+    if not est:
+        return None
+    level = "over" if est > THRESHOLD else "near" if est >= THRESHOLD * 0.9 else "safe"
+    if level == "safe":
+        return None
+    jump = domestic_bill(THRESHOLD + 1)["total"] - domestic_bill(THRESHOLD)["total"]
+    return {"level": level, "estimate": est, "threshold": THRESHOLD, "jump": jump}
+
+
+def csv_safe(v):
+    v = "" if v is None else str(v)
+    return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
+
+@private.get("/export.csv")
+def export_csv(user: dict = Depends(current_user)):
+    with db() as con:
+        rows = [dict(r) for r in con.q(
+            "SELECT m.name AS meter, m.sc_no, b.due_date, b.amount, b.units, b.paid_date "
+            "FROM bills b JOIN meters m ON m.id = b.meter_id WHERE m.user_id = ? "
+            "ORDER BY m.id, b.due_date DESC", (user["id"],))]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["meter", "sc_no", "due_date", "amount_rs", "units", "paid_date"])
+    for r in rows:
+        w.writerow([csv_safe(r["meter"]), csv_safe(r["sc_no"]), r["due_date"], r["amount"],
+                    r["units"] or "", r["paid_date"] or ""])
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="wattwise-bills.csv"'})
 
 
 @private.get("/meters/{meter_id}/explain")

@@ -52,7 +52,24 @@ const I18N = {
     err_sc_exists: "This SC number is already added", err_sms_unreadable: "Could not read this SMS",
     err_bill_exists: "A bill for this date already exists", err_bad_values: "Please check the values",
     err_not_found: "Not found", err_generic: "Something went wrong. Please try again.",
-    saved_ok: "Saved"
+    saved_ok: "Saved",
+    watch_title: "Watch your units",
+    watch_near: "{name}: about {e} units expected, close to the {t}-unit mark",
+    watch_over: "{name}: about {e} units expected, above the {t}-unit mark",
+    watch_note: "Above {t} units you get 100 free units instead of 200. One unit over {t} adds about Rs.{j}.",
+    forgot_link: "Forgot password?", forgot_title: "Reset your password", forgot_btn: "Send reset link",
+    forgot_sent: "If this email has an account, a reset link is on its way. It works for 30 minutes.",
+    forgot_off: "Password reset by email is not set up yet. Please contact the person who runs this app.",
+    back_login: "Back to log in", reset_title: "Choose a new password", new_password: "New password",
+    reset_btn: "Save password", reset_done: "Password changed. Log in with your new password.",
+    err_bad_reset_link: "This reset link is invalid or expired. Ask for a new one.",
+    remind: "Remind me", remind_title: "Electricity bill due",
+    app_title: "Appliance cost", app_watts: "Power in watts (see the label on the appliance)",
+    app_hours: "Hours used per day", app_days: "Days in the bill (about 60)",
+    app_base: "Units you use per bill without it", app_btn: "Find cost",
+    app_result: "Adds about {u} units and Rs.{c} to one bill.",
+    app_note: "Label watts is the maximum draw. Air conditioners and fridges switch on and off, so real use is usually lower.",
+    trend_title: "Units per bill", export_csv: "Export bills (CSV)"
   },
   ta: {
     nav_home: "முகப்பு", nav_meters: "மீட்டர்கள்", nav_calc: "கணக்கீடு", loading: "ஏற்றுகிறது...",
@@ -104,7 +121,24 @@ const I18N = {
     err_sc_exists: "இந்த SC எண் ஏற்கனவே சேர்க்கப்பட்டுள்ளது", err_sms_unreadable: "இந்த SMS-ஐப் படிக்க முடியவில்லை",
     err_bill_exists: "இந்த தேதிக்கு பில் ஏற்கனவே உள்ளது", err_bad_values: "மதிப்புகளைச் சரிபார்க்கவும்",
     err_not_found: "கிடைக்கவில்லை", err_generic: "ஏதோ தவறு நடந்தது. மீண்டும் முயலவும்.",
-    saved_ok: "சேமிக்கப்பட்டது"
+    saved_ok: "சேமிக்கப்பட்டது",
+    watch_title: "யூனிட்டைக் கவனியுங்கள்",
+    watch_near: "{name}: சுமார் {e} யூனிட் எதிர்பார்க்கப்படுகிறது, {t}-யூனிட் வரம்புக்கு அருகில்",
+    watch_over: "{name}: சுமார் {e} யூனிட் எதிர்பார்க்கப்படுகிறது, {t}-யூனிட் வரம்பைத் தாண்டும்",
+    watch_note: "{t} யூனிட்டுக்கு மேல் சென்றால் 200-க்குப் பதில் 100 இலவச யூனிட் மட்டுமே கிடைக்கும். {t}-ஐத் தாண்டும் ஒரு யூனிட் சுமார் Rs.{j} கூடுதலாகும்.",
+    forgot_link: "கடவுச்சொல்லை மறந்துவிட்டீர்களா?", forgot_title: "கடவுச்சொல்லை மீட்டமை", forgot_btn: "மீட்டமைப்பு இணைப்பை அனுப்பு",
+    forgot_sent: "இந்த மின்னஞ்சலுக்குக் கணக்கு இருந்தால், மீட்டமைப்பு இணைப்பு அனுப்பப்படும். அது 30 நிமிடங்கள் செல்லும்.",
+    forgot_off: "மின்னஞ்சல் மூலம் கடவுச்சொல் மீட்டமைப்பு இன்னும் அமைக்கப்படவில்லை. இந்த ஆப்பை நடத்துபவரைத் தொடர்பு கொள்ளவும்.",
+    back_login: "உள்நுழைவுக்குத் திரும்பு", reset_title: "புதிய கடவுச்சொல்லைத் தேர்ந்தெடுக்கவும்", new_password: "புதிய கடவுச்சொல்",
+    reset_btn: "கடவுச்சொல்லைச் சேமி", reset_done: "கடவுச்சொல் மாற்றப்பட்டது. புதிய கடவுச்சொல்லுடன் உள்நுழையவும்.",
+    err_bad_reset_link: "இந்த மீட்டமைப்பு இணைப்பு தவறானது அல்லது காலாவதியானது. புதிய இணைப்பைக் கேளுங்கள்.",
+    remind: "நினைவூட்டு", remind_title: "மின் கட்டணம் செலுத்த வேண்டிய நாள்",
+    app_title: "சாதனத்தின் மின் செலவு", app_watts: "வாட்ஸ் (சாதனத்தில் உள்ள லேபிளைப் பார்க்கவும்)",
+    app_hours: "ஒரு நாளில் பயன்படுத்தும் மணி நேரம்", app_days: "பில் காலத்தின் நாட்கள் (சுமார் 60)",
+    app_base: "இது இல்லாமல் ஒரு பில்லில் பயன்படுத்தும் யூனிட்", app_btn: "செலவைக் காண்",
+    app_result: "ஒரு பில்லில் சுமார் {u} யூனிட்டும் Rs.{c} செலவும் கூடும்.",
+    app_note: "லேபிளில் உள்ள வாட்ஸ் அதிகபட்ச அளவு. ஏசி, குளிர்சாதனப் பெட்டி போன்றவை இடையிடையே நின்று இயங்குவதால் உண்மையான பயன்பாடு பொதுவாகக் குறைவாக இருக்கும்.",
+    trend_title: "பில்லுக்கான யூனிட்கள்", export_csv: "பில்களைப் பதிவிறக்கு (CSV)"
   }
 };
 
@@ -171,18 +205,21 @@ async function api(path, opts = {}) {
 const send = (method, path, body) => api(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
 
 /* ----------------------------------------------------------------- routes */
-const AUTH = ["#/login", "#/signup"];
+const AUTH = ["#/login", "#/signup", "#/forgot", "#/reset"];
 function go(h) { if (location.hash === h) route(); else location.hash = h; }
 function refresh() { route(); }
 
 function route() {
-  const h = location.hash || "#/";
+  const full = location.hash || "#/";
+  const h = full.split("?")[0];
+  if (h === "#/reset" && state.user) { try { send("POST", "/auth/logout"); } catch { /* ignore */ } state.user = null; }
   if (!state.user && !AUTH.includes(h)) return go("#/login");
   if (state.user && AUTH.includes(h)) return go("#/");
   chrome(h);
   const views = {
     "#/": home, "#/meters": meters, "#/calculator": calculator,
-    "#/login": () => auth("login"), "#/signup": () => auth("signup")
+    "#/login": () => auth("login"), "#/signup": () => auth("signup"),
+    "#/forgot": forgotPage, "#/reset": () => resetPage(new URLSearchParams(full.split("?")[1] || "").get("token") || "")
   };
   (views[h] || home)();
 }
@@ -300,8 +337,43 @@ function auth(mode) {
   });
   show(el("section", { class: "auth" },
     el("h1", {}, t(signup ? "signup_title" : "login_title")), form,
+    signup ? null : el("p", { class: "switch" }, el("a", { href: "#/forgot" }, t("forgot_link"))),
     el("p", { class: "switch" }, t(signup ? "have_account" : "no_account"), " ",
       el("a", { href: signup ? "#/login" : "#/signup" }, t(signup ? "login_btn" : "signup_btn")))));
+}
+
+async function forgotPage() {
+  let on = false;
+  try { on = (await api("/auth/features", { silent: true })).reset_email; } catch { /* treat as off */ }
+  const msg = el("p", { class: "msg", role: "status" });
+  const email = el("input", { type: "email", autocomplete: "email", required: "", maxlength: "254" });
+  const btn = el("button", { class: "primary", type: "submit" }, t("forgot_btn"));
+  const form = el("form", {}, el("label", {}, t("email"), email), el("div", { class: "row" }, btn), msg);
+  form.addEventListener("submit", async ev => {
+    ev.preventDefault(); btn.disabled = true; msg.className = "msg";
+    try { await send("POST", "/auth/forgot", { email: email.value }); msg.textContent = t("forgot_sent"); }
+    catch (e) { msg.className = "msg bad"; msg.textContent = errText(e); btn.disabled = false; }
+  });
+  show(el("section", { class: "auth" }, el("h1", {}, t("forgot_title")),
+    on ? form : el("p", { class: "note" }, t("forgot_off")),
+    el("p", { class: "switch" }, el("a", { href: "#/login" }, t("back_login")))));
+}
+
+function resetPage(token) {
+  const msg = el("p", { class: "msg bad", role: "alert" });
+  const pw = el("input", { type: "password", autocomplete: "new-password", required: "", minlength: "8", maxlength: "128" });
+  const btn = el("button", { class: "primary", type: "submit" }, t("reset_btn"));
+  const form = el("form", {}, el("label", {}, t("new_password"), pw, el("span", { class: "hint" }, t("password_hint"))),
+    el("div", { class: "row" }, btn), msg);
+  form.addEventListener("submit", async ev => {
+    ev.preventDefault(); btn.disabled = true; msg.className = "msg bad"; msg.textContent = "";
+    try {
+      await send("POST", "/auth/reset", { token, password: pw.value });
+      form.replaceChildren(el("p", { class: "msg" }, t("reset_done")),
+        el("div", { class: "row" }, el("button", { class: "primary", type: "button", onclick: () => go("#/login") }, t("login_btn"))));
+    } catch (e) { msg.textContent = errText(e); btn.disabled = false; }
+  });
+  show(el("section", { class: "auth" }, el("h1", {}, t("reset_title")), token ? form : el("p", { class: "msg bad" }, t("err_bad_reset_link"))));
 }
 
 /* ------------------------------------------------------------------- home */
@@ -314,6 +386,44 @@ async function loadDash(mine) {
     if (mine === state.seq && e.code !== "not_logged_in") show(el("p", { class: "msg bad" }, errText(e)));
     return null;
   }
+}
+
+function watchCards(d) {
+  const ws = d.meters.filter(m => m.watch);
+  if (!ws.length) return [];
+  const w0 = ws[0].watch;
+  return [el("section", { class: "watch" + (ws.some(m => m.watch.level === "over") ? " over" : "") },
+    el("h3", {}, t("watch_title")),
+    ...ws.map(m => el("p", {}, t("watch_" + m.watch.level, { name: m.name, e: m.watch.estimate, t: m.watch.threshold }))),
+    el("p", { class: "muted" }, t("watch_note", { t: w0.threshold, j: w0.jump })))];
+}
+
+function trendChart(m) {
+  const pts = m.bills.filter(b => b.units).slice(0, 6).reverse();
+  if (pts.length < 2) return null;
+  const W = 320, H = 130, top = 20, base = 104, bw = 34;
+  const max = Math.max(...pts.map(b => b.units), 500);
+  const gap = (W - pts.length * bw) / (pts.length + 1);
+  const mon = new Intl.DateTimeFormat(state.lang === "ta" ? "ta-IN" : "en-IN", { month: "short", timeZone: "UTC" });
+  let g = "";
+  const y500 = base - (500 / max) * (base - top);
+  g += `<line x1="0" x2="${W}" y1="${y500}" y2="${y500}" stroke="#ff7a66" stroke-dasharray="4 4" stroke-width="1"/>`;
+  g += `<text x="${W}" y="${y500 - 4}" text-anchor="end" font-size="10" fill="#ff7a66">500</text>`;
+  pts.forEach((b, i) => {
+    const h = Math.max(2, (b.units / max) * (base - top));
+    const x = gap + i * (bw + gap);
+    const last = i === pts.length - 1;
+    const fill = b.units > 500 ? "#ff7a66" : last ? "#f2a900" : "#8fd3d6";
+    g += `<rect x="${x}" y="${base - h}" width="${bw}" height="${h}" rx="4" fill="${fill}"/>`;
+    g += `<text x="${x + bw / 2}" y="${base - h - 5}" text-anchor="middle" font-size="11" font-weight="700" fill="#f4efe0">${Number(b.units)}</text>`;
+    const mo = mon.format(new Date(b.due_date + "T00:00:00Z"));
+    g += `<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#9fc3c4">${mo.replace(/[<>&]/g, "")}</text>`;
+  });
+  const box = el("div", { class: "trend" }, el("h3", {}, t("trend_title")));
+  const wrap = document.createElement("div");
+  wrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t("trend_title")}">${g}</svg>`;
+  box.append(wrap.firstChild);
+  return box;
 }
 
 async function home() {
@@ -336,6 +446,7 @@ async function home() {
     kids.push(
       el("section", { class: "due" }, el("p", { class: "cap" }, t("due_label")),
         el("p", { class: "amt" }, tot.unpaid_count ? rs(tot.unpaid_amount) : t("no_due"))),
+      ...watchCards(d),
       el("div", { class: "stats" },
         stat(tot.unpaid_count, t("stat_unpaid")),
         stat(tot.overdue_count, t("stat_overdue"), tot.overdue_count > 0),
@@ -409,7 +520,25 @@ function editMeter(m) {
 }
 async function action(fn) { try { await fn(); refresh(); } catch (e) { alert(errText(e)); } }
 
-function billRow(b) {
+function remindFile(b, meterName) {
+  const d = b.due_date.replaceAll("-", "");
+  const next = new Date(b.due_date + "T00:00:00Z"); next.setUTCDate(next.getUTCDate() + 1);
+  const end = next.toISOString().slice(0, 10).replaceAll("-", "");
+  const esc = x => String(x).replace(/[\\;,]/g, m => "\\" + m).replace(/\r?\n/g, " ");
+  const text = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//WattWise//EN", "BEGIN:VEVENT",
+    "UID:bill-" + b.id + "@wattwise", "DTSTAMP:" + new Date().toISOString().replace(/[-:]|\.\d+/g, ""),
+    "DTSTART;VALUE=DATE:" + d, "DTEND;VALUE=DATE:" + end,
+    "SUMMARY:" + esc(t("remind_title") + ": " + meterName + " " + rs(b.amount)),
+    "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + esc(t("remind_title")), "TRIGGER:-P1D", "END:VALARM",
+    "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  const url = URL.createObjectURL(new Blob([text], { type: "text/calendar" }));
+  const a = el("a", { href: url, download: "wattwise-bill-" + b.due_date + ".ics" });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function billRow(b, meterName) {
   const row = el("div", { class: "bill" },
     el("div", { class: "btop" }, el("b", {}, rs(b.amount)), el("span", { class: "chip " + b.status }, t("st_" + b.status))),
     el("div", { class: "binfo" },
@@ -420,6 +549,7 @@ function billRow(b) {
   if (!b.paid_date) {
     actions.append(el("button", { class: "primary sm",
       onclick: () => action(() => send("POST", "/bills/" + b.id + "/pay")) }, t("paid_btn")));
+    actions.append(el("button", { class: "sm", onclick: () => remindFile(b, meterName) }, t("remind")));
     if (!b.units) actions.append(el("button", { class: "sm", onclick: () => {
       const v = parseInt(prompt(t("enter_units")), 10);
       if (v > 0) action(() => send("PUT", "/bills/" + b.id + "/units?units=" + v));
@@ -461,6 +591,8 @@ function meterCard(m) {
         el("div", {}, t("daily", { d: s.approx_daily_units }))));
   }
   const box = el("div");
+  const chart = trendChart(m);
+  if (chart) card.append(chart);
   card.append(
     el("div", { class: "row" },
       el("button", { class: "primary sm", onclick: () => addBill(m) }, "+ " + t("add_bill")),
@@ -468,9 +600,9 @@ function meterCard(m) {
     box);
   const unpaid = m.bills.filter(b => !b.paid_date);
   const paid = m.bills.filter(b => b.paid_date);
-  if (unpaid.length) card.append(el("h3", {}, t("unpaid")), ...unpaid.map(billRow));
+  if (unpaid.length) card.append(el("h3", {}, t("unpaid")), ...unpaid.map(b => billRow(b, m.name)));
   if (paid.length) {
-    card.append(el("details", { class: "hist" }, el("summary", {}, t("history")), ...paid.map(billRow)));
+    card.append(el("details", { class: "hist" }, el("summary", {}, t("history")), ...paid.map(b => billRow(b, m.name))));
   }
   card.append(el("div", { class: "row" },
     el("button", { class: "sm", onclick: () => editMeter(m) }, t("edit_meter")),
@@ -490,7 +622,8 @@ async function meters() {
       el("div", { class: "row tight", style: "margin:0" },
         el("button", { class: "primary sm", onclick: addMeter }, "+ " + t("add_meter")),
         el("button", { class: "sm", onclick: pasteSms }, t("paste_sms")))),
-    d.meters.length ? d.meters.map(meterCard) : el("p", { class: "muted" }, t("no_meters")));
+    d.meters.length ? d.meters.map(meterCard) : el("p", { class: "muted" }, t("no_meters")),
+    d.meters.length ? el("a", { class: "btnlink", href: "/api/export.csv", download: "wattwise-bills.csv" }, t("export_csv")) : null);
   if (!state.rolled && d.meters.length) { rollOdometers(); state.rolled = true; }
 }
 
@@ -540,9 +673,29 @@ function calculator() {
     } catch (e) { lmsg.className = "msg bad"; lmsg.textContent = errText(e); }
   });
 
+  const a = { w: el("input", num("1")), h: el("input", { ...num("0"), max: "24", step: "0.5" }),
+    d: el("input", { ...num("1"), max: "62", value: "60" }), b: el("input", { ...num("0"), max: "20000" }) };
+  const amsg = el("p", { class: "msg" });
+  const aform = el("form", {},
+    el("label", {}, t("app_watts"), a.w), el("label", {}, t("app_hours"), a.h),
+    el("label", {}, t("app_days"), a.d), el("label", {}, t("app_base"), a.b),
+    el("button", { class: "primary", type: "submit" }, t("app_btn")), amsg);
+  aform.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    try {
+      const units = Math.round(Number(a.w.value) * Number(a.h.value) * Number(a.d.value) / 1000);
+      const base = Math.floor(Number(a.b.value));
+      const [x, y] = await Promise.all([api("/calc?units=" + base), api("/calc?units=" + (base + units))]);
+      amsg.className = "msg";
+      amsg.replaceChildren(t("app_result", { u: units, c: (y.total - x.total).toLocaleString("en-IN") }),
+        el("br"), el("span", { class: "muted" }, t("app_note")));
+    } catch (e) { amsg.className = "msg bad"; amsg.textContent = errText(e); }
+  });
+
   show(
     el("div", { class: "page-head" }, el("h1", {}, t("calc_title"))),
     el("section", { class: "card" }, form, out),
+    el("section", { class: "card" }, el("h2", {}, t("app_title")), aform),
     el("section", { class: "card" }, el("h2", {}, t("limit_title")), lform));
 }
 
