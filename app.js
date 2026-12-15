@@ -161,7 +161,7 @@ function el(tag, props, ...kids) {
     else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
     else n.setAttribute(k, v);
   }
-  for (const c of kids.flat()) {
+  for (const c of kids.flat(Infinity)) {
     if (c == null) continue;
     n.append(typeof c === "object" ? c : document.createTextNode(String(c)));
   }
@@ -499,7 +499,7 @@ function addMeter() {
 }
 function pasteSms() {
   openForm({ title: t("sms_title"), submit: t("sms_btn"),
-    fields: [{ name: "text", label: t("sms_label"), type: "textarea", required: true, attrs: { maxlength: "2000" } }],
+    fields: [{ name: "text", label: t("sms_label"), type: "textarea", required: true, attrs: { maxlength: "60000" } }],
     onSubmit: async v => {
       const rows = await send("POST", "/sms", { text: v.text });
       return rows.map(r => t("type_" + r.type) + " " + rs(r.amount) +
@@ -567,11 +567,11 @@ function billRow(b, meterName) {
 async function showExplain(id, box) {
   try {
     const d = await api("/meters/" + id + "/explain?lang=" + state.lang);
-    box.replaceChildren(el("div", { class: "explain" }, d.message ? el("p", {}, d.message) : [
+    box.replaceChildren(el("div", { class: "explain" }, ...(d.message ? [el("p", {}, d.message)] : [
       el("b", {}, d.headline),
-      d.possible_reasons.map(r => el("p", {}, "• " + r)),
-      d.tips.map(x => el("p", {}, "✔ " + x)),
-      el("p", { class: "muted" }, d.note)]));
+      ...d.possible_reasons.map(r => el("p", {}, "• " + r)),
+      ...d.tips.map(x => el("p", {}, "✔ " + x)),
+      el("p", { class: "muted" }, d.note)])));
   } catch (e) { box.replaceChildren(el("p", { class: "msg bad" }, errText(e))); }
 }
 
